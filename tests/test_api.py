@@ -22,10 +22,6 @@ def api(database):
         yield client, orders
 
 
-def order_request(**fields):
-    return {"userId": "user-1", "orderId": "order-1", "operationId": "op-1", **fields}
-
-
 def balance(client):
     response = client.get("/users/user-1/balance")
     assert response.status_code == 200
@@ -39,7 +35,7 @@ def test_get_balance(api, seed_balance):
     assert balance(client) == 250
 
 
-def test_repeated_spend_changes_the_balance_once(api, seed_balance):
+def test_repeated_spend_changes_the_balance_once(api, seed_balance, order_request):
     client, orders = api
     orders.status = "PENDING_PAYMENT"
     seed_balance(500)
@@ -59,7 +55,9 @@ def test_repeated_spend_changes_the_balance_once(api, seed_balance):
         (301, 1000, "order_limit"),
     ],
 )
-def test_invalid_spending_leaves_the_balance_unchanged(api, seed_balance, amount, start, reason):
+def test_invalid_spending_leaves_the_balance_unchanged(
+    api, seed_balance, order_request, amount, start, reason
+):
     client, orders = api
     orders.status = "PENDING_PAYMENT"
     seed_balance(start)
@@ -69,7 +67,7 @@ def test_invalid_spending_leaves_the_balance_unchanged(api, seed_balance, amount
     assert balance(client) == start
 
 
-def test_earn_for_a_paid_order(api, seed_balance):
+def test_earn_for_a_paid_order(api, seed_balance, order_request):
     client, _ = api
     seed_balance(100)
     response = client.post("/bonuses/earn", json=order_request())
@@ -77,7 +75,7 @@ def test_earn_for_a_paid_order(api, seed_balance):
     assert balance(client) == 150
 
 
-def test_repeated_earn_changes_the_balance_once(api, seed_balance):
+def test_repeated_earn_changes_the_balance_once(api, seed_balance, order_request):
     client, _ = api
     seed_balance(100)
     for _ in range(2):
@@ -86,7 +84,7 @@ def test_repeated_earn_changes_the_balance_once(api, seed_balance):
         assert balance(client) == 150
 
 
-def test_unpaid_order_does_not_earn_bonuses(api, seed_balance):
+def test_unpaid_order_does_not_earn_bonuses(api, seed_balance, order_request):
     client, orders = api
     orders.status = "PENDING_PAYMENT"
     seed_balance(100)
@@ -96,19 +94,19 @@ def test_unpaid_order_does_not_earn_bonuses(api, seed_balance):
     assert balance(client) == 100
 
 
-def test_order_limit_applies_to_the_sum_of_spends(api, seed_balance):
+def test_order_limit_applies_to_the_sum_of_spends(api, seed_balance, order_request):
     client, orders = api
     orders.status = "PENDING_PAYMENT"
     seed_balance(500)
     first = client.post("/bonuses/spend", json=order_request(amount=200))
     assert first.status_code == 200
-    second = client.post("/bonuses/spend", json=order_request(operationId="op-2", amount=101))
+    second = client.post("/bonuses/spend", json=order_request("op-2", amount=101))
     assert second.status_code == 400
     assert second.json()["detail"] == "order_limit"
     assert balance(client) == 300
 
 
-def test_operation_id_cannot_be_used_for_a_different_amount(api, seed_balance):
+def test_operation_id_cannot_be_used_for_a_different_amount(api, seed_balance, order_request):
     client, orders = api
     orders.status = "PENDING_PAYMENT"
     seed_balance(500)
