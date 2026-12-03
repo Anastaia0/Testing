@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -44,6 +45,10 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS operations_by_order
                     ON operations (user_id, order_id, kind);
+                CREATE TABLE IF NOT EXISTS order_spending (
+                    order_id TEXT PRIMARY KEY,
+                    amount TEXT NOT NULL
+                );
                 """
             )
 
@@ -68,6 +73,21 @@ class Database:
             (user_id, order_id),
         )
         return {row["kind"]: row["total"] for row in rows}
+
+    def order_spending(self, connection, order_id: str) -> Decimal:
+        row = connection.execute(
+            "SELECT amount FROM order_spending WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        return Decimal(row["amount"]) if row else Decimal(0)
+
+    def save_order_spending(self, connection, order_id: str, amount: Decimal) -> None:
+        connection.execute(
+            """
+            INSERT INTO order_spending (order_id, amount) VALUES (?, ?)
+            ON CONFLICT (order_id) DO UPDATE SET amount = excluded.amount
+            """,
+            (order_id, str(amount)),
+        )
 
     def save(self, connection, operation: Operation) -> None:
         connection.execute(

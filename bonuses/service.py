@@ -47,7 +47,15 @@ class BonusService:
 
             balance = self.database.get_balance(connection, user_id)
             changes = self.database.order_changes(connection, user_id, order_id)
-            delta = balance_change(kind, order, changes, balance, amount)
+            if kind == "spend":
+                saved_spending = self.database.order_spending(connection, order_id)
+                total_spent = max(order.bonus_paid, saved_spending, -changes.get("spend", 0))
+                limit = order.total_amount * Decimal("0.30") - total_spent
+                check_spending(amount, balance, limit)
+                self.database.save_order_spending(connection, order_id, total_spent + amount)
+                delta = -amount
+            else:
+                delta = purchase_change(kind, order, changes)
             new_balance = balance + delta
             operation = Operation(operation_id, user_id, order_id, kind, delta, new_balance)
             self.database.save(connection, operation)
@@ -62,18 +70,11 @@ def replay(operation: Operation, kind: str, user_id: str, order_id: str, amount:
     return operation.balance
 
 
-def balance_change(
-    kind: str, order: Order, changes: dict[str, int], balance: int, amount: int
-) -> int:
+def purchase_change(kind: str, order: Order, changes: dict[str, int]) -> int:
     if kind == "earn":
         if "earn" in changes:
             raise BonusError("already_earned")
         return earned_bonuses(order.total_amount, order.bonus_paid)
-    if kind == "spend":
-        total_spent = max(order.bonus_paid, -changes.get("spend", 0))
-        limit = order.total_amount * Decimal("0.30") - total_spent
-        check_spending(amount, balance, limit)
-        return -amount
     if "refund" in changes:
         raise BonusError("already_refunded")
     return -changes.get("earn", 0)

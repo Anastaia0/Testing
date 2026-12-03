@@ -56,6 +56,18 @@ def test_balance_limit_rejection_leaves_balance_unchanged(
     assert saved_operations(database) == []
 
 
+def test_spending_counts_bonuses_already_paid(database, order_server, order_request, seed_balance):
+    seed_balance(500)
+    order_server.body.update(status="PENDING_PAYMENT", bonusPaid=200)
+    with system_client(database, order_server) as client:
+        first = client.post("/bonuses/spend", json=order_request("spend-1", amount=60))
+        assert first.status_code == 200
+        second = client.post("/bonuses/spend", json=order_request("spend-2", amount=50))
+        assert second.status_code == 400
+        assert second.json() == {"detail": "order_limit"}
+        assert client.get("/users/user-1/balance").json() == {"balance": 440}
+
+
 def test_refund_reverses_the_saved_credit_once(database, order_server, seed_balance, order_request):
     seed_balance(100)
     with system_client(database, order_server) as client:
