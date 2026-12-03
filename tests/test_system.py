@@ -12,10 +12,6 @@ def system_client(database, order_server):
     return TestClient(create_app(BonusService(database, HttpOrderClient(order_server.url))))
 
 
-def order_request(operation_id, **fields):
-    return {"userId": "user-1", "orderId": "order-1", "operationId": operation_id, **fields}
-
-
 def saved_operations(database):
     with closing(sqlite3.connect(database.path)) as connection:
         return connection.execute(
@@ -23,7 +19,7 @@ def saved_operations(database):
         ).fetchall()
 
 
-def test_purchase_credit_is_saved(database, order_server):
+def test_purchase_credit_is_saved(database, order_server, order_request):
     order_server.body["totalAmount"] = 1019
     with system_client(database, order_server) as client:
         response = client.post("/bonuses/earn", json=order_request("earn-1"))
@@ -34,7 +30,9 @@ def test_purchase_credit_is_saved(database, order_server):
     assert saved_operations(database) == [("earn-1", "earn", 50)]
 
 
-def test_order_limit_rejection_leaves_balance_unchanged(database, order_server, seed_balance):
+def test_order_limit_rejection_leaves_balance_unchanged(
+    database, order_server, seed_balance, order_request
+):
     seed_balance(500)
     order_server.body["status"] = "PENDING_PAYMENT"
     with system_client(database, order_server) as client:
@@ -45,7 +43,9 @@ def test_order_limit_rejection_leaves_balance_unchanged(database, order_server, 
     assert saved_operations(database) == []
 
 
-def test_balance_limit_rejection_leaves_balance_unchanged(database, order_server, seed_balance):
+def test_balance_limit_rejection_leaves_balance_unchanged(
+    database, order_server, seed_balance, order_request
+):
     seed_balance(100)
     order_server.body["status"] = "PENDING_PAYMENT"
     with system_client(database, order_server) as client:
@@ -56,7 +56,7 @@ def test_balance_limit_rejection_leaves_balance_unchanged(database, order_server
     assert saved_operations(database) == []
 
 
-def test_refund_reverses_the_saved_credit_once(database, order_server, seed_balance):
+def test_refund_reverses_the_saved_credit_once(database, order_server, seed_balance, order_request):
     seed_balance(100)
     with system_client(database, order_server) as client:
         earned = client.post("/bonuses/earn", json=order_request("earn-1"))
@@ -73,7 +73,9 @@ def test_refund_reverses_the_saved_credit_once(database, order_server, seed_bala
     assert saved_operations(database) == [("earn-1", "earn", 50), ("refund-1", "refund", -50)]
 
 
-def test_refund_reverses_the_full_credit_after_it_has_been_spent(database, order_server):
+def test_refund_reverses_the_full_credit_after_it_has_been_spent(
+    database, order_server, order_request
+):
     with system_client(database, order_server) as client:
         assert client.post("/bonuses/earn", json=order_request("earn-1")).status_code == 200
         order_server.body.update(orderId="order-2", status="PENDING_PAYMENT")
