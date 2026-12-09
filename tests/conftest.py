@@ -30,6 +30,19 @@ def seed_balance(database):
 
 
 @pytest.fixture
+def order_request():
+    def request(operation_id="op-1", **fields):
+        return {
+            "userId": "user-1",
+            "orderId": "order-1",
+            "operationId": operation_id,
+            **fields,
+        }
+
+    return request
+
+
+@pytest.fixture
 def order_server():
     stub = SimpleNamespace(
         body={
